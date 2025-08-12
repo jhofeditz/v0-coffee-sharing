@@ -23,36 +23,7 @@ import {
   Filter,
 } from "lucide-react"
 import { useToast } from "@/hooks/use-toast"
-
-// Added back all the hook and data definitions that were incorrectly imported
-const useAuth = () => {
-  const [user, setUser] = useState<{ id: string; name: string; email: string } | null>(null)
-  const [isLoading, setIsLoading] = useState(false)
-
-  const login = async (email: string, password: string) => {
-    setIsLoading(true)
-    // Mock login - in real app would call API
-    setTimeout(() => {
-      setUser({ id: "1", name: email.split("@")[0], email })
-      setIsLoading(false)
-    }, 1000)
-  }
-
-  const signup = async (name: string, email: string, password: string) => {
-    setIsLoading(true)
-    // Mock signup - in real app would call API
-    setTimeout(() => {
-      setUser({ id: "1", name, email })
-      setIsLoading(false)
-    }, 1000)
-  }
-
-  const logout = () => {
-    setUser(null)
-  }
-
-  return { user, login, signup, logout, isLoading }
-}
+import { useAuth, AuthProvider } from "@/hooks/use-auth"
 
 // Mock data
 const initialMockFriends = [
@@ -79,6 +50,7 @@ function AuthForm() {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
     try {
+      console.log(`Submitting ${isLogin ? "login" : "signup"} for ${email}`)
       if (isLogin) {
         await login(email, password)
       } else {
@@ -502,8 +474,8 @@ function PurchaseHistoryDashboard({ purchases, friends }: { purchases: any[]; fr
     ),
   }
 
-  const topCoffee = Object.entries(analytics.mostPopularCoffee).sort(([, a], [, b]) => b - a)[0]
-  const topShop = Object.entries(analytics.mostPopularShop).sort(([, a], [, b]) => b - a)[0]
+  const topCoffee = Object.entries(analytics.mostPopularCoffee).sort(([, a], [, b]) => (b as number) - (a as number))[0]
+  const topShop = Object.entries(analytics.mostPopularShop).sort(([, a], [, b]) => (b as number) - (a as number))[0]
 
   return (
     <div className="space-y-6">
@@ -529,7 +501,7 @@ function PurchaseHistoryDashboard({ purchases, friends }: { purchases: any[]; fr
           <CardContent className="p-4 text-center">
             <Coffee className="h-8 w-8 text-amber-700 mx-auto mb-2" />
             <p className="text-lg font-bold text-amber-700">{topCoffee?.[0] || "N/A"}</p>
-            <p className="text-sm text-amber-600">Top Coffee ({topCoffee?.[1] || 0}x)</p>
+            <p className="text-sm text-amber-600">Top Coffee ({(topCoffee?.[1] as number) || 0}x)</p>
           </CardContent>
         </Card>
 
@@ -537,7 +509,7 @@ function PurchaseHistoryDashboard({ purchases, friends }: { purchases: any[]; fr
           <CardContent className="p-4 text-center">
             <Users className="h-8 w-8 text-amber-700 mx-auto mb-2" />
             <p className="text-lg font-bold text-amber-700">{topShop?.[0] || "N/A"}</p>
-            <p className="text-sm text-amber-600">Top Shop ({topShop?.[1] || 0}x)</p>
+            <p className="text-sm text-amber-600">Top Shop ({(topShop?.[1] as number) || 0}x)</p>
           </CardContent>
         </Card>
       </div>
@@ -665,15 +637,16 @@ function PurchaseHistoryDashboard({ purchases, friends }: { purchases: any[]; fr
           <CardContent>
             <div className="space-y-3">
               {Object.entries(analytics.spendingByPerson)
-                .sort(([, a], [, b]) => b - a)
+                .sort(([, a], [, b]) => (b as number) - (a as number))
                 .map(([person, amount]) => {
-                  const percentage = (amount / analytics.totalSpent) * 100
+                  const amt = amount as number;
+                  const percentage = (amt / analytics.totalSpent) * 100;
                   return (
                     <div key={person} className="space-y-2">
                       <div className="flex justify-between items-center">
                         <span className="font-medium text-amber-900">{person}</span>
                         <span className="text-amber-700">
-                          ${amount.toFixed(2)} ({percentage.toFixed(1)}%)
+                          ${amt.toFixed(2)} ({percentage.toFixed(1)}%)
                         </span>
                       </div>
                       <div className="w-full bg-amber-100 rounded-full h-2">
@@ -683,7 +656,7 @@ function PurchaseHistoryDashboard({ purchases, friends }: { purchases: any[]; fr
                         />
                       </div>
                     </div>
-                  )
+                  );
                 })}
             </div>
           </CardContent>
@@ -983,8 +956,17 @@ function Dashboard() {
   )
 }
 
-export default function Component() {
-  const { user } = useAuth()
 
+export default function Component() {
+  return (
+    <AuthProvider>
+      <SinglePage />
+    </AuthProvider>
+  )
+}
+
+function SinglePage() {
+  const { user } = useAuth()
+  console.log("User in page.tsx:", user)
   return user ? <Dashboard /> : <AuthForm />
 }
