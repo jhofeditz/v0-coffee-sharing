@@ -41,8 +41,10 @@ export const createFriend = async (prevState: any, formData: FormData) => {
         return { successMsg: '', errorMsg: `This person is already in your coffee group` };
     }
 
+    const username = email.split("@")[0];
+    const name = username.charAt(0).toUpperCase() + username.slice(1);
     const friendObj = {
-        name: email.split("@")[0],
+        name: name,
         email: email,
         // Random 5 char password for demo purposes
         password: (Math.random() + 1).toString(36).slice(-5),
