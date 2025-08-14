@@ -1,19 +1,20 @@
 'use client'
 import type React from "react"
-import { useAuth, AuthProvider } from "@/hooks/use-auth"
+import { useState } from "react"
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import Dashboard from "@/components/Dashboard"
 import AuthForm from "@/components/AuthForm"
 
+const queryClient = new QueryClient()
 export default function Component() {
   return (
-    <AuthProvider>
+    <QueryClientProvider client={queryClient}>
       <SinglePage />
-    </AuthProvider>
+    </QueryClientProvider>
   )
 }
-
 function SinglePage() {
-  const { user } = useAuth()
-  console.log("User in page.tsx:", user)
-  return user ? <Dashboard /> : <AuthForm />
+  // simple user authentication handler
+  const [ user, setUser ] = useState<string | null>(null)
+  return user ? <Dashboard user={user} logout={() => setUser(null)} /> : <AuthForm setUser={setUser} />
 }

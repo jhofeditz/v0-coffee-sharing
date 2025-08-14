@@ -1,5 +1,6 @@
 import type React from "react"
-import { useEffect, useState } from "react"
+import { useActionState, useEffect, useState } from "react"
+import { useQueryClient } from '@tanstack/react-query'
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog"
@@ -7,72 +8,37 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Badge } from "@/components/ui/badge"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
-import { useToast } from "@/hooks/use-toast"
 import { Coffee, Users, DollarSign, RotateCcw, Plus, X, UserPlus, Trash2, History, TrendingUp, Filter } from "lucide-react"
-import { useAuth } from "@/hooks/use-auth"
-import { IPurchase } from "@/models/PurchaseModel"
-import { createPurchase } from "@/lib/action"
+import { createPurchase, createFriend, removeFriend } from "@/lib/action"
+import { useFriendsQuery } from "@/hooks/useFriendsQuery"
+import { usePurchasesQuery } from "@/hooks/usePurchasesQuery"
 
-// Mock data
-const initialMockFriends = [
-    { id: "1", name: "You", email: "you@example.com", status: "active" },
-    { id: "2", name: "Sarah", email: "sarah@example.com", status: "active" },
-    { id: "3", name: "Mike", email: "mike@example.com", status: "active" },
-    { id: "4", name: "Emma", email: "emma@example.com", status: "pending" },
-    { id: "5", name: "Alex", email: "alex@example.com", status: "active" },
-]
+function PurchaseForm({ onClose }: { onClose: () => void }) {
+    const [state, formAction, pending] = useActionState(createPurchase, { successMsg: '', errorMsg: '' })
+    const queryClient = useQueryClient()
+    const { data: friends } = useFriendsQuery()
 
-function PurchaseForm({
-    onClose,
-    onSubmit,
-    friends,
-}: { onClose: () => void; onSubmit: (purchase: any) => void; friends: any[] }) {
-    const [coffee, setCoffee] = useState("")
-    const [shop, setShop] = useState("")
-    const [cost, setCost] = useState("")
-    const [paidBy, setPaidBy] = useState("")
-    const { toast } = useToast()
+    // reload friends if successful
+    useEffect(() => {
+        queryClient.invalidateQueries({ queryKey: ['purchase'] })
+    }, [state.successMsg])
 
-    const handleSubmit = (e: React.FormEvent) => {
-        e.preventDefault()
-
-        if (!coffee || !shop || !cost || !paidBy) {
-            toast({
-                title: "Missing Information",
-                description: "Please fill in all fields.",
-                variant: "destructive",
-            })
-            return
+    // close the form if successful
+    useEffect(() => {
+        if (state.successMsg) {
+            onClose()
         }
-
-        const purchase = {
-            id: Date.now().toString(),
-            coffee,
-            shop,
-            cost: Number.parseFloat(cost),
-            paidBy,
-            date: new Date().toISOString().split("T")[0],
-        }
-
-        onSubmit(purchase)
-        toast({
-            title: "Purchase Added!",
-            description: `${coffee} from ${shop} has been recorded.`,
-        })
-        onClose()
-    }
+    }, [state, onClose])
 
     return (
-        <form onSubmit={handleSubmit} className="space-y-4">
+        <form action={formAction} className="space-y-4">
             <div className="space-y-2">
                 <Label htmlFor="coffee" className="text-amber-800">
                     Coffee Type
                 </Label>
                 <Input
-                    id="coffee"
+                    name="coffee"
                     type="text"
-                    value={coffee}
-                    onChange={(e) => setCoffee(e.target.value)}
                     placeholder="e.g., Latte, Cappuccino, Americano"
                     className="border-amber-200 focus:border-amber-500"
                 />
@@ -83,10 +49,8 @@ function PurchaseForm({
                     Coffee Shop
                 </Label>
                 <Input
-                    id="shop"
+                    name="shop"
                     type="text"
-                    value={shop}
-                    onChange={(e) => setShop(e.target.value)}
                     placeholder="e.g., Starbucks, Local Cafe"
                     className="border-amber-200 focus:border-amber-500"
                 />
@@ -97,11 +61,9 @@ function PurchaseForm({
                     Cost ($)
                 </Label>
                 <Input
-                    id="cost"
+                    name="cost"
                     type="number"
                     step="0.01"
-                    value={cost}
-                    onChange={(e) => setCost(e.target.value)}
                     placeholder="0.00"
                     className="border-amber-200 focus:border-amber-500"
                 />
@@ -111,7 +73,7 @@ function PurchaseForm({
                 <Label htmlFor="paidBy" className="text-amber-800">
                     Who Paid?
                 </Label>
-                <Select value={paidBy} onValueChange={setPaidBy}>
+                <Select name="paidBy" required>
                     <SelectTrigger className="border-amber-200 focus:border-amber-500">
                         <SelectValue placeholder="Select who paid" />
                     </SelectTrigger>
@@ -119,14 +81,14 @@ function PurchaseForm({
                         {friends
                             .filter((friend) => friend.status === "active")
                             .map((friend) => (
-                                <SelectItem key={friend.id} value={friend.name}>
+                                <SelectItem key={friend._id} value={friend.name}>
                                     {friend.name}
                                 </SelectItem>
                             ))}
                     </SelectContent>
                 </Select>
             </div>
-
+            {state.errorMsg && <p className="error">{state.errorMsg}</p>}
             <div className="flex gap-2 pt-4">
                 <Button type="submit" className="flex-1 bg-amber-700 hover:bg-amber-800 text-white">
                     <Plus className="mr-2 h-4 w-4" />
@@ -146,76 +108,34 @@ function PurchaseForm({
     )
 }
 
-function FriendManagement({
-    friends,
-    onAddFriend,
-    onRemoveFriend,
-    onClose,
-}: {
-    friends: any[]
-    onAddFriend: (email: string) => void
-    onRemoveFriend: (friendId: string) => void
-    onClose: () => void
-}) {
-    const [inviteEmail, setInviteEmail] = useState("")
-    const { toast } = useToast()
+function FriendManagement({ user, onClose }: { user: string, onClose: () => void }) {
+    const [createState, createAction, pending] = useActionState(createFriend, { successMsg: '', errorMsg: '' })
+    const [friendFormStatus, setFriendFormStatus] = useState({ successMsg: '', errorMsg: '' })
+    const queryClient = useQueryClient()
+    const { data: friends } = useFriendsQuery()
 
-    const handleInvite = (e: React.FormEvent) => {
-        e.preventDefault()
-        if (!inviteEmail) {
-            toast({
-                title: "Missing Email",
-                description: "Please enter an email address.",
-                variant: "destructive",
-            })
-            return
-        }
+    // reload friends if successful
+    useEffect(() => {
+        queryClient.invalidateQueries({ queryKey: ['friends'] })
+    }, [createState.successMsg])
 
-        // Check if friend already exists
-        if (friends.some((friend) => friend.email.toLowerCase() === inviteEmail.toLowerCase())) {
-            toast({
-                title: "Already Added",
-                description: "This person is already in your coffee group.",
-                variant: "destructive",
-            })
-            return
-        }
-
-        onAddFriend(inviteEmail)
-        setInviteEmail("")
-        toast({
-            title: "Invitation Sent!",
-            description: `Invited ${inviteEmail} to join your coffee group.`,
-        })
+      const handleRemove = async (e: React.MouseEvent<HTMLButtonElement, MouseEvent>) => {
+        // @ts-ignore
+        const result = await removeFriend(e?.target?.value);
+        setFriendFormStatus(result)
+        queryClient.invalidateQueries({ queryKey: ['friends'] });
     }
 
-    const handleRemove = (friendId: string, friendName: string) => {
-        if (friendName === "You") {
-            toast({
-                title: "Cannot Remove",
-                description: "You cannot remove yourself from the group.",
-                variant: "destructive",
-            })
-            return
-        }
-
-        onRemoveFriend(friendId)
-        toast({
-            title: "Friend Removed",
-            description: `${friendName} has been removed from your coffee group.`,
-        })
-    }
 
     return (
         <div className="space-y-6">
             {/* Invite Section */}
             <div>
                 <h3 className="text-lg font-semibold text-amber-900 mb-3">Invite Friends</h3>
-                <form onSubmit={handleInvite} className="flex gap-2">
+                <form action={createAction} className="flex gap-2">
                     <Input
+                        name="email"
                         type="email"
-                        value={inviteEmail}
-                        onChange={(e) => setInviteEmail(e.target.value)}
                         placeholder="friend@example.com"
                         className="flex-1 border-amber-200 focus:border-amber-500"
                     />
@@ -225,13 +145,16 @@ function FriendManagement({
                     </Button>
                 </form>
             </div>
-
+            {!pending && createState.successMsg && <p className="text-green-600">{createState.successMsg}</p>}
+            {!pending && createState.errorMsg && <p className="text-red-600">{createState.errorMsg}</p>}
+            {friendFormStatus.successMsg && <p className="text-green-600">{friendFormStatus.successMsg}</p>}
+            {friendFormStatus.errorMsg && <p className="text-red-600">{friendFormStatus.errorMsg}</p>}
             {/* Friends List */}
             <div>
                 <h3 className="text-lg font-semibold text-amber-900 mb-3">Coffee Group Members</h3>
                 <div className="space-y-2">
-                    {friends.map((friend) => (
-                        <div key={friend.id} className="flex items-center justify-between p-3 bg-amber-50 rounded-lg">
+                    {friends && friends.map((friend) => (
+                        <div key={friend._id} className="flex items-center justify-between p-3 bg-amber-50 rounded-lg">
                             <div className="flex items-center gap-3">
                                 <div className="w-8 h-8 bg-amber-200 rounded-full flex items-center justify-center">
                                     <span className="text-amber-800 font-semibold text-sm">{friend.name.charAt(0).toUpperCase()}</span>
@@ -250,11 +173,12 @@ function FriendManagement({
                                 >
                                     {friend.status}
                                 </Badge>
-                                {friend.name !== "You" && (
+                                {friend.email !== user && (
                                     <Button
                                         variant="outline"
                                         size="sm"
-                                        onClick={() => handleRemove(friend.id, friend.name)}
+                                        value={friend.email}
+                                        onClick={(e) => handleRemove(e)}
                                         className="border-red-200 text-red-600 hover:bg-red-50"
                                     >
                                         <Trash2 className="h-4 w-4" />
@@ -279,10 +203,12 @@ function FriendManagement({
     )
 }
 
-function PurchaseHistoryDashboard({ purchases, friends }: { purchases: any[]; friends: any[] }) {
+function PurchaseHistoryDashboard() {
     const [filterPerson, setFilterPerson] = useState("all")
     const [filterDateRange, setFilterDateRange] = useState("all")
     const [sortBy, setSortBy] = useState("date-desc")
+    const { data: friends } = useFriendsQuery()
+    const { data: purchases } = usePurchasesQuery()
 
     // Filter and sort purchases
     const filteredPurchases = purchases
@@ -416,7 +342,7 @@ function PurchaseHistoryDashboard({ purchases, friends }: { purchases: any[]; fr
                                     {friends
                                         .filter((f) => f.status === "active")
                                         .map((friend) => (
-                                            <SelectItem key={friend.id} value={friend.name}>
+                                            <SelectItem key={friend._id} value={friend.name}>
                                                 {friend.name}
                                             </SelectItem>
                                         ))}
@@ -476,7 +402,7 @@ function PurchaseHistoryDashboard({ purchases, friends }: { purchases: any[]; fr
                         <div className="space-y-3">
                             {filteredPurchases.map((purchase) => (
                                 <div
-                                    key={purchase.id}
+                                    key={purchase._id}
                                     className="flex items-center justify-between p-4 bg-amber-50 rounded-lg border border-amber-100"
                                 >
                                     <div className="flex items-center gap-4">
@@ -549,48 +475,12 @@ function PurchaseHistoryDashboard({ purchases, friends }: { purchases: any[]; fr
 
 
 
-export default function Dashboard() {
-    const { user, logout } = useAuth()
-    const [purchases, setPurchases] = useState<IPurchase[]>([])
+export default function Dashboard({ user, logout }: { user: string, logout: () => void }) {
+    const { data: friends } = useFriendsQuery()
+    const { data: purchases } = usePurchasesQuery()
     const [isDialogOpen, setIsDialogOpen] = useState(false)
-    const [friends, setFriends] = useState(initialMockFriends)
     const [isFriendsDialogOpen, setIsFriendsDialogOpen] = useState(false)
     const [isHistoryDialogOpen, setIsHistoryDialogOpen] = useState(false)
-
-    useEffect(() => {
-        const fetchData = async () => {
-            try {
-                const response = await fetch("/api/purchase");
-                if (!response.ok) {
-                    console.error(`HTTP error! status: ${response.status}`);
-                }
-                const data: IPurchase[] = await response.json();
-                setPurchases(data);
-            } catch (error) {
-                console.error('Error fetching data:', error);
-            }
-        };
-
-        fetchData();
-    }, []);
-    const handleAddPurchase = (purchase: any) => {
-        createPurchase(purchase)
-        setPurchases((prev) => [purchase, ...(prev ?? [])]);
-    }
-
-    const handleAddFriend = (email: string) => {
-        const newFriend = {
-            id: Date.now().toString(),
-            name: email.split("@")[0],
-            email: email,
-            status: "pending",
-        }
-        setFriends((prev) => [...prev, newFriend])
-    }
-
-    const handleRemoveFriend = (friendId: string) => {
-        setFriends((prev) => prev.filter((friend) => friend.id !== friendId))
-    }
 
     // Calculate stats from actual data
     const activeFriends = friends.filter((friend) => friend.status === "active")
@@ -634,7 +524,6 @@ export default function Dashboard() {
     }
 
     const { nextPerson, paymentStats } = calculateTurnRotation()
-
     return (
         <div className="min-h-screen bg-gradient-to-br from-amber-50 to-orange-50">
             {/* Header */}
@@ -645,7 +534,7 @@ export default function Dashboard() {
                         <span className="text-xl font-bold text-amber-900">Coffee Tracker</span>
                     </div>
                     <div className="flex items-center gap-4">
-                        <span className="text-amber-800">Welcome, {user?.name}!</span>
+                        <span className="text-amber-800">Welcome, {user}!</span>
                         <Button
                             variant="outline"
                             onClick={logout}
@@ -766,7 +655,7 @@ export default function Dashboard() {
                                     Add Coffee Purchase
                                 </DialogTitle>
                             </DialogHeader>
-                            <PurchaseForm onClose={() => setIsDialogOpen(false)} onSubmit={handleAddPurchase} friends={friends} />
+                            <PurchaseForm onClose={() => setIsDialogOpen(false)} />
                         </DialogContent>
                     </Dialog>
 
@@ -785,9 +674,7 @@ export default function Dashboard() {
                                 </DialogTitle>
                             </DialogHeader>
                             <FriendManagement
-                                friends={friends}
-                                onAddFriend={handleAddFriend}
-                                onRemoveFriend={handleRemoveFriend}
+                                user={user}
                                 onClose={() => setIsFriendsDialogOpen(false)}
                             />
                         </DialogContent>
@@ -807,7 +694,7 @@ export default function Dashboard() {
                                     Purchase History & Analytics
                                 </DialogTitle>
                             </DialogHeader>
-                            <PurchaseHistoryDashboard purchases={purchases} friends={friends} />
+                            <PurchaseHistoryDashboard />
                         </DialogContent>
                     </Dialog>
                 </div>
@@ -830,8 +717,8 @@ export default function Dashboard() {
                         </CardHeader>
                         <CardContent>
                             <div className="space-y-3">
-                                {purchases.slice(0, 3).map((purchase) => (
-                                    <div key={purchase.id} className="flex items-center justify-between p-3 bg-amber-50 rounded-lg">
+                                {purchases.map((purchase) => (
+                                    <div key={purchase._id} className="flex items-center justify-between p-3 bg-amber-50 rounded-lg">
                                         <div className="flex items-center gap-3">
                                             <Coffee className="h-5 w-5 text-amber-700" />
                                             <div>
