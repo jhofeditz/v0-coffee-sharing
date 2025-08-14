@@ -2,6 +2,7 @@ import mongoose, { Model } from "mongoose";
 
 // Define TypeScript interface for a Purchase
 export interface IPurchase extends mongoose.Document {
+  _id: string;
   coffee: string;
   shop: string;
   cost: number;
